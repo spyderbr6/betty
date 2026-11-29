@@ -109,7 +109,8 @@ The `CustomAlertController` is already mounted in `App.tsx` - no additional setu
 - **Database**: DynamoDB with GSI query patterns (`betsByStatus`, `squaresGamesByStatus`) and denormalized participant counts
 - **File Storage**: S3 with entity-based access controls
 - **Real-time**: Targeted GraphQL subscriptions (not `observeQuery`) for incremental state updates
-- **Optimistic Updates**: None for bet joins. A join is one call to the server's `joinBet` mutation (`src/services/joinBetService.ts`); the card changes when it answers.
+- **Optimistic Updates**: None for bet joins. A join is one call to the server's `joinBet` mutation (`src/services/joinBetService.ts`); when it answers "joined", `recordJoin` applies that answer to the context at once (the bet leaves Join and reaches Active) rather than waiting for `Bet.onUpdate`.
+- **Missed live updates**: a phone can drop the subscription connection while the app is in the background. BetDataContext reloads when the app comes back after 30 s or more, and when Amplify reports the subscriptions reconnected after a disruption (`src/services/betSyncLogic.ts`).
 
 ### Scheduled Lambda Functions
 The app uses AWS Lambda functions with EventBridge schedules for automated background tasks:
@@ -487,6 +488,7 @@ squaresInvitations: SquaresInvitation[] // Pending squares invitations for user
 
 // Actions:
 acceptBetInvitation(invitation, side) -> Promise<boolean>  // joins via joinBet, then marks it accepted
+recordJoin(bet, side, amount) -> void                // apply a join joinBet confirmed (BetCard and invitations call it)
 declineBetInvitation(invitation) -> Promise<void>
 refresh() -> Promise<void>                         // Force full reload
 

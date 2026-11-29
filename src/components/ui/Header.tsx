@@ -146,7 +146,13 @@ export const Header: React.FC<HeaderProps> = ({
               />
               {(notificationCount ?? unreadCount) > 0 && (
                 <View style={styles.notificationBadge}>
-                  <Text style={styles.notificationBadgeText} testID="header-notifications-count">
+                  <Text
+                    style={styles.notificationBadgeText}
+                    // The badge is a fixed 16px: with the system font size raised (common on
+                    // Samsung), a scaled number swelled it until it covered the bell
+                    allowFontScaling={false}
+                    testID="header-notifications-count"
+                  >
                     {(notificationCount ?? unreadCount) > 99 ? '99+' : (notificationCount ?? unreadCount)}
                   </Text>
                 </View>
@@ -302,9 +308,10 @@ const styles = StyleSheet.create({
     marginLeft: spacing.sm,
   },
   notificationBadge: {
+    // On the button's corner rather than inside it, so the bell stays visible
     position: 'absolute',
-    top: 2,
-    right: 2,
+    top: -spacing.xs,
+    right: -spacing.xs,
     backgroundColor: colors.error,
     borderRadius: 8,
     minWidth: 16,

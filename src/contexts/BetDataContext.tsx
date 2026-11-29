@@ -17,6 +17,10 @@ import { joinBet } from '../services/joinBetService';
 import { joinMessage } from '../services/joinBetLogic';
 import { participationToFetch } from '../services/participationLogic';
 import { isBetOption, optionCounts } from '../../amplify/shared/betOptions';
+import { applyJoin, connectionResyncTracker, shouldResyncOnReturn } from '../services/betSyncLogic';
+import { AppState } from 'react-native';
+import { Hub } from 'aws-amplify/utils';
+import { CONNECTION_STATE_CHANGE } from 'aws-amplify/api';
 import { showAlert } from '../components/ui/CustomAlert';
 
 const client = generateClient<Schema>();
@@ -68,6 +72,11 @@ interface BetDataContextValue {
   // Actions
   refresh: () => Promise<void>;
   acceptBetInvitation: (invitation: BetInvitation, selectedSide: string) => Promise<boolean>;
+  /**
+   * Apply a join the server confirmed (joinBet answered "joined"), so the bet leaves the
+   * Join tab and reaches Active without waiting for a live update that may never come.
+   */
+  recordJoin: (bet: Bet, side: string, amount: number) => void;
   declineBetInvitation: (invitation: BetInvitation) => Promise<void>;
   declineSquaresInvitation: (invitation: SquaresInvitation) => Promise<void>;
   dismissSquaresInvitationByGame: (squaresGameId: string) => void;
@@ -527,6 +536,49 @@ export const BetDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       loadAllData();
     }
   }, [user?.userId, loadAllData]);
+
+  // Reload what live updates may have missed (betSyncLogic): on coming back after a while
+  // in the background, and on the subscriptions reconnecting after a disruption. A phone can
+  // drop the connection while the app is away, and nothing told the app to catch up: a bet
+  // just joined stayed on Join and never reached Active until a full reload.
+  useEffect(() => {
+    if (!user?.userId) return;
+    let backgroundedAt: number | null = null;
+    const appState = AppState.addEventListener('change', (next) => {
+      if (next === 'background' || next === 'inactive') {
+        backgroundedAt ??= Date.now();
+      } else if (next === 'active' && backgroundedAt !== null) {
+        const away = Date.now() - backgroundedAt;
+        backgroundedAt = null;
+        if (hasLoadedRef.current && shouldResyncOnReturn(away)) loadAllData();
+      }
+    });
+    const reconnected = connectionResyncTracker();
+    const stopHub = Hub.listen('api', ({ payload }) => {
+      if (payload.event !== CONNECTION_STATE_CHANGE) return;
+      const state = (payload.data as { connectionState?: string } | undefined)?.connectionState;
+      if (state && reconnected(state) && hasLoadedRef.current) loadAllData();
+    });
+    return () => {
+      appState.remove();
+      stopHub();
+    };
+  }, [user?.userId, loadAllData]);
+
+  const recordJoin = useCallback((bet: Bet, side: string, amount: number) => {
+    if (!user?.userId) return;
+    const userId = user.userId;
+    setAllBets(prev => {
+      // A private bet joined through an invitation may not be loaded yet: start from the
+      // copy the caller has
+      const current = prev.get(bet.id) ?? bet;
+      const joined = applyJoin(current, userId, side, amount);
+      if (joined === current && prev.has(bet.id)) return prev;
+      const updated = new Map(prev);
+      updated.set(bet.id, joined);
+      return updated;
+    });
+  }, [user?.userId]);
 
   // Reset on logout
   useEffect(() => {
@@ -993,6 +1045,7 @@ export const BetDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
         return false;
       }
+      recordJoin(invitation.bet, selectedSide, result.amount);
 
       // Update invitation status
       await client.models.BetInvitation.update({
@@ -1032,7 +1085,7 @@ export const BetDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       showAlert('Error', 'Failed to accept invitation. Please try again.');
       return false;
     }
-  }, [user?.userId]);
+  }, [user?.userId, recordJoin]);
 
   const declineBetInvitationAction = useCallback(async (invitation: BetInvitation): Promise<void> => {
     if (!user?.userId) return;
@@ -1149,6 +1202,7 @@ export const BetDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     isRefreshing,
     refresh,
     acceptBetInvitation: acceptBetInvitationAction,
+    recordJoin,
     declineBetInvitation: declineBetInvitationAction,
     declineSquaresInvitation: declineSquaresInvitationAction,
     dismissSquaresInvitationByGame: dismissSquaresInvitationByGameAction,
@@ -1167,6 +1221,7 @@ export const BetDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     isRefreshing,
     refresh,
     acceptBetInvitationAction,
+    recordJoin,
     declineBetInvitationAction,
     declineSquaresInvitationAction,
     dismissSquaresInvitationByGameAction,

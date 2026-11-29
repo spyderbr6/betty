@@ -98,7 +98,7 @@ export const BetCard: React.FC<BetCardProps> = ({
   onEndBet,
 }) => {
   const { user } = useAuth();
-  const { myParticipation } = useBetData();
+  const { myParticipation, recordJoin } = useBetData();
   const [isJoining, setIsJoining] = useState(false);
   const [selectedSide, setSelectedSide] = useState<OptionKey | null>(null);
   // Derive user participation from denormalized participantUserIds on the bet
@@ -243,6 +243,7 @@ export const BetCard: React.FC<BetCardProps> = ({
       showAlert(title, message);
 
       if (result?.status === 'joined') {
+        recordJoin(bet, side, result.amount);
         onJoinBet?.(bet.id, side, amount);
 
         // Track which side we joined locally (for immediate UI feedback)

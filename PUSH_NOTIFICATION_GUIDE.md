@@ -259,6 +259,14 @@ build fails on provisioning, enable Time Sensitive Notifications on the App ID b
 
 ### Web (VAPID)
 
+- **App icons** (`public/icons/`, listed in `public/manifest.json`): `icon-192`/`icon-512` are
+  the rounded square with transparent corners (`purpose: any`). The `icon-maskable-*` pair is
+  what Android uses for an installed web app and its notifications, and must be **full-bleed**:
+  brand yellow to every edge, the logo inside the central 80%, because the launcher crops it
+  to its own shape. Until 2026-11-22 it was a dark border around an inset rounded square, so
+  Samsung showed the logo small inside two frames. Chrome refreshes an installed app's icon
+  on its own schedule (up to a day); reinstall to see a change at once.
+
 - **Public key:** hardcoded in `src/utils/webPushUtils.ts` and mirrored as `WEB_PUSH_PUBLIC_KEY`
   in `amplify/functions/push-notification-sender/resource.ts`.
 - **Private key:** the Amplify secret `VAPID_PRIVATE_KEY`
