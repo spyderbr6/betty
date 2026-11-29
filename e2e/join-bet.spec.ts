@@ -127,10 +127,49 @@ test('a successful join takes the stake and marks the bet joined', async ({ page
   expect(calls).toContain('joinBet');
   for (const write of CLIENT_MONEY_WRITES) expect(calls).not.toContain(write);
 
-  // The card itself has to reflect it, not just the alert: the join controls are
-  // replaced by a JOINED marker once the side is recorded locally.
-  await expect(page.getByTestId('join-side-a')).toBeHidden();
-  await expect(page.getByTestId('bet-card-bet-open')).toContainText('JOINED');
+  // The lists follow at once from the server's answer, with no live update (these tests
+  // have none): the bet leaves Join and is on Active, marked joined. They used to wait for
+  // a Bet.onUpdate that a phone back from the background could miss, until a reload.
+  await page.getByTestId('alert-button-ok').dispatchEvent('click');
+  await expect(page.getByTestId('screen-live').getByTestId('bet-card-bet-open')).toHaveCount(0);
+  await page.getByTestId('tab-bets').dispatchEvent('click');
+  await expect(page.getByTestId('screen-bets').getByTestId('bet-card-bet-open')).toBeVisible({ timeout: 15_000 });
+});
+
+test('coming back to the app after a while reloads what live updates missed', async ({ page }) => {
+  await signInAs(page);
+  // A friend opens a second bet while the app is away; only a reload can find it here
+  let reloaded = false;
+  const handlers = withOpenBet();
+  await mockAppSync(page, {
+    ...handlers,
+    betsByStatus: (variables) => ({
+      items: variables.status === 'ACTIVE'
+        ? [joinableBet(), ...(reloaded ? [joinableBet({ id: 'bet-while-away', title: 'Opened while you were away' })] : [])]
+        : [],
+      nextToken: null,
+    }),
+  });
+  await openLiveTab(page);
+  await expect(page.getByTestId('bet-card-bet-open')).toBeVisible({ timeout: 15_000 });
+  reloaded = true;
+
+  // Away for a minute: React Native Web's AppState follows document visibility, and the
+  // clock moves on while hidden
+  const setVisibility = (state: 'hidden' | 'visible', skipMs = 0) =>
+    page.evaluate(([s, skip]) => {
+      if (skip) {
+        const realNow = Date.now.bind(Date);
+        Date.now = () => realNow() + (skip as number);
+      }
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => s });
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => s === 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, [state, skipMs] as const);
+  await setVisibility('hidden');
+  await setVisibility('visible', 60_000);
+
+  await expect(page.getByTestId('screen-live').getByTestId('bet-card-bet-while-away')).toBeVisible({ timeout: 15_000 });
 });
 
 test('a join the server refuses explains why and leaves the bet joinable', async ({ page }) => {

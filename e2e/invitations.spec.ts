@@ -87,6 +87,10 @@ test('accepting joins through the server, then marks the invitation accepted', a
   for (const write of ['createParticipant', 'createTransaction', 'updateUser', 'updateBet']) {
     expect(calls).not.toContain(write);
   }
+
+  // The bet is on Active at once, from the server's answer: no live update arrives here
+  await page.getByTestId('tab-bets').dispatchEvent('click');
+  await expect(page.getByTestId('screen-bets').getByTestId('bet-card-bet-open')).toBeVisible({ timeout: 15_000 });
 });
 
 /**
